@@ -1,0 +1,347 @@
+<script>
+    const GAME_VERSION = '1.1'; // Updated version for achievement tracking
+    const SAVE_KEY = 'cookiepuncher_save';
+
+    // --- ACHIEVEMENT DEFINITIONS ---
+    const ACHIEVEMENTS = {
+        // Tiered Cookie Total Achievements
+        'Newbie Nibbler': { condition: 'cookies', target: 1000, desc: "You've taken your first serious bites." },
+        'Cookie Collector': { condition: 'cookies', target: 10000, desc: "A modest haul for a budding puncher." },
+        'Sweet Success': { condition: 'cookies', target: 100000, desc: "Your empire is starting to rise!" },
+        'Millionaire Muncher': { condition: 'cookies', target: 1000000, desc: "The first million is always the hardest." },
+        'Billionaire Baker': { condition: 'cookies', target: 1000000000, desc: "You now control a significant portion of the cookie market." },
+        'Galactic Glazer': { condition: 'cookies', target: 1000000000000, desc: "You're on your way to multi-universe domination." },
+        
+        // CPS & Item Milestones
+        'Pinch of Production': { condition: 'cps', target: 50, desc: "Automated systems are starting to kick in." },
+        'Conveyor Belt Crafter': { condition: 'cps', target: 500, desc: "Factories are humming, the cookies flow!" },
+        'The Grand Plan': { condition: 'item_owned', item: 'Cursor', target: 100, desc: "You've automated the first step hundreds of times." },
+        'Family Reunion': { condition: 'item_owned', item: 'cookie famaly', target: 50, desc: "A very productive extended family!" },
+        'Building a City': { condition: 'item_owned', item: 'Cookie Town', target: 10, desc: "Your cookie empire has its first satellite settlements." },
+        'Universal Puncher': { condition: 'item_owned', item: 'Cookie multiverce', target: 1, desc: "Beyond the known cosmos, cookies still punch back." },
+        'Maximum Efficiency': { condition: 'special', unlocked: false, desc: "Smart shopping! Buy an item while 50% off." },
+        
+        // Special Action & Hidden Achievements
+        'Quick Reflexes': { condition: 'special', unlocked: false, desc: "Click the Super Cookie within 1 second of it appearing." },
+        'The Gold Rush': { condition: 'super_clicks', target: 25, desc: "You know how to spot a bargain a mile away." },
+        'Self-Sufficient': { condition: 'special', unlocked: false, desc: "Reach 100,000 CPS without clicking the main cookie much." },
+        'The Reset Button': { condition: 'special', unlocked: false, desc: "Starting fresh, armed with new knowledge." },
+        // 'Persistent Puncher' (Time-based, usually requires more complex time tracking, omitted for simplicity but easy to add later)
+    };
+
+    const ITEM_DEFINITIONS = [
+        { name: "Cursor", emoji: "🖱️", baseCost: 10, cps: 1, costGrow: 1.5 },
+        { name: "cookie candy", emoji: "🍭", baseCost: 100, cps: 3, costGrow: 1.5 },
+        { name: "Grandpa", emoji: "👴", baseCost: 200, cps: 5, costGrow: 1.7 },
+        { name: "cookie famaly", emoji: "👨‍👩‍👦", baseCost: 250, cps: 10, costGrow: 1.75 },
+        { name: "cookie monster", emoji: "🍪😈", baseCost: 500, cps: 15, costGrow: 1.755 },
+        { name: "Factory", emoji: "🏭", baseCost: 1000, cps: 25, costGrow: 1.8 },
+        { name: "Cyclops", emoji: "👁️", baseCost: 2500, cps: 50, costGrow: 1.9 },
+        { name: "Wizard", emoji: "🧙", baseCost: 5000, cps: 100, costGrow: 1.95 },
+        { name: "cookie cannon", emoji: "💥", baseCost: 7000, cps: 200, costGrow: 1.955 },
+        { name: "Cookie Town", emoji: "🌆", baseCost: 10000, cps: 250, costGrow: 1.9555 },
+        { name: "Portal", emoji: "🚀", baseCost: 20000, cps: 500, costGrow: 2.0 },
+        { name: "Time Machine", emoji: "⏳", baseCost: 100000, cps: 2500, costGrow: 2.15 },
+        { name: "cookie earth", emoji: "🌎", baseCost: 500000, cps: 5000, costGrow: 2.20 },
+        { name: "Cookie Galaxy", emoji: "🌌", baseCost: 1000000, cps: 10000, costGrow: 2.3 },
+        { name: "Cookie multiverce", emoji: "🌌🌌🌌", baseCost: 5000000, cps: 100000, costGrow: 2.35 },
+        { name: "10000 Cookie robots", emoji: "🤖🤖", baseCost: 10000000, cps: 250000, costGrow: 2.4 },
+    ];
+
+    function formatNumber(n) {
+        if (n >= 1e12) return (n / 1e12).toFixed(2) + 'T';
+        if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+        if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+        if (n >= 1e3) return (n / 1e3).toFixed(2) + 'K';
+        return Math.floor(n);
+    }
+
+    class CookiePuncherGame {
+        constructor() {
+            this.cookies = 0;
+            this.discountActive = false;
+            this.discountTimer = 0;
+            this.items = ITEM_DEFINITIONS.map(d => ({ ...d, owned: 0, cost: d.baseCost }));
+
+            // New Achievement/Stat Tracking
+            this.achievements = JSON.parse(JSON.stringify(ACHIEVEMENTS));
+            this.totalCookiesEarned = 0;
+            this.superCookieClicks = 0;
+            this.cookieClicks = 0;
+            this.lastSpawnTime = Date.now(); // For Quick Reflexes
+
+            this.dom = {
+                cookieButton: document.getElementById('cookieButton'),
+                superCookie: document.getElementById('superCookie'),
+                scoreEl: document.getElementById('score'),
+                cpsEl: document.getElementById('cps'),
+                shopEl: document.getElementById('shop'),
+                discountTimerEl: document.getElementById('discountTimer'),
+                saveBtn: document.getElementById('saveBtn'),
+                loadBtn: document.getElementById('loadBtn'),
+                resetBtn: document.getElementById('resetBtn')
+            };
+
+            this._bindEvents();
+            this.buildShop();
+            this.loadGame(); // Load data before starting UI/Loops
+            this.updateUI();
+            this.startLoops();
+            this.displayAchievementsSection(); // New section for achievements
+        }
+
+        _bindEvents() {
+            this.dom.cookieButton.addEventListener('click', () => {
+                this.addCookie(1, true); // true indicates a manual click
+            });
+            this.dom.superCookie.addEventListener('click', () => this.activateDiscount());
+            this.dom.saveBtn.addEventListener('click', () => this.saveGame(true));
+            this.dom.loadBtn.addEventListener('click', () => this.loadGame(true));
+            this.dom.resetBtn.addEventListener('click', () => this.resetGame());
+        }
+
+        get totalCPS() {
+            return this.items.reduce((sum, i) => sum + i.owned * i.cps, 0);
+        }
+
+        addCookie(n, isManualClick = false) {
+            this.cookies += n;
+            this.totalCookiesEarned += n;
+            if (isManualClick) {
+                this.cookieClicks++;
+            }
+            this.checkAchievements();
+            this.updateUI();
+        }
+
+        buyItem(i) {
+            const item = this.items[i];
+            const cost = this.discountActive ? Math.floor(item.cost / 2) : item.cost;
+
+            if (this.cookies >= cost) {
+                // Check for 'Maximum Efficiency' achievement before buying
+                if (this.discountActive && !this.achievements['Maximum Efficiency'].unlocked) {
+                    this.unlockAchievement('Maximum Efficiency');
+                }
+
+                this.cookies -= cost;
+                item.owned++;
+                item.cost = Math.floor(item.cost * item.costGrow);
+                
+                this.checkAchievements();
+                this.updateUI();
+            }
+        }
+
+        activateDiscount() {
+            // Check for 'Quick Reflexes' achievement
+            if (Date.now() - this.lastSpawnTime <= 1000 && !this.achievements['Quick Reflexes'].unlocked) {
+                this.unlockAchievement('Quick Reflexes');
+            }
+
+            this.superCookieClicks++;
+            this.checkAchievements();
+
+            this.discountActive = true;
+            this.discountTimer = 30;
+            this.dom.superCookie.style.display = 'none';
+
+            const countdown = setInterval(() => {
+                this.discountTimer--;
+                this.dom.discountTimerEl.textContent = `50% OFF! ${this.discountTimer}s`;
+                if (this.discountTimer <= 0) {
+                    clearInterval(countdown);
+                    this.discountActive = false;
+                    this.dom.discountTimerEl.textContent = '';
+                    this.updateUI();
+                }
+            }, 1000);
+        }
+
+        spawnSuperCookie() {
+            setTimeout(() => {
+                if (!this.discountActive) {
+                    this.lastSpawnTime = Date.now(); // Record spawn time
+                    this.dom.superCookie.style.display = 'block';
+                    setTimeout(() => {
+                        if (this.dom.superCookie.style.display === 'block') {
+                            this.dom.superCookie.style.display = 'none';
+                        }
+                    }, 8000);
+                }
+                this.spawnSuperCookie();
+            }, Math.random() * 30000 + 30000);
+        }
+
+        // --- ACHIEVEMENT LOGIC ---
+
+        checkAchievements() {
+            for (const key in this.achievements) {
+                const a = this.achievements[key];
+                if (a.unlocked) continue;
+
+                switch (a.condition) {
+                    case 'cookies':
+                        if (this.totalCookiesEarned >= a.target) this.unlockAchievement(key);
+                        break;
+                    case 'cps':
+                        if (this.totalCPS >= a.target) this.unlockAchievement(key);
+                        break;
+                    case 'item_owned':
+                        const item = this.items.find(i => i.name === a.item);
+                        if (item && item.owned >= a.target) this.unlockAchievement(key);
+                        break;
+                    case 'super_clicks':
+                        if (this.superCookieClicks >= a.target) this.unlockAchievement(key);
+                        break;
+                    case 'special':
+                        if (key === 'Self-Sufficient' && this.totalCPS >= 100000) {
+                            // Max 20 clicks allowed for this achievement, enough for starting up.
+                            if (this.cookieClicks <= 20) { 
+                                this.unlockAchievement(key);
+                            }
+                        }
+                        // 'Maximum Efficiency', 'Quick Reflexes', and 'The Reset Button' are unlocked elsewhere
+                        break;
+                }
+            }
+        }
+
+        unlockAchievement(key) {
+            const a = this.achievements[key];
+            if (a.unlocked) return;
+            a.unlocked = true;
+            alert(`🏆 Achievement Unlocked: ${key}\n"${a.desc}"`);
+            this.updateAchievementsUI();
+        }
+
+        displayAchievementsSection() {
+            const achievementsHtml = `
+                <div style="margin-top:14px;">
+                    <h3 class="section-title">🏆 Achievements (Total: ${Object.keys(this.achievements).length})</h3>
+                    <div id="achievementsList" style="display:flex; flex-wrap:wrap; gap:8px;"></div>
+                </div>
+            `;
+            // Add the section below the main stats in the 'left' column
+            this.dom.scoreEl.parentElement.insertAdjacentHTML('beforeend', achievementsHtml);
+            this.dom.achievementsList = document.getElementById('achievementsList');
+            this.updateAchievementsUI();
+        }
+
+        updateAchievementsUI() {
+            if (!this.dom.achievementsList) return;
+            this.dom.achievementsList.innerHTML = '';
+            for (const key in this.achievements) {
+                const a = this.achievements[key];
+                const el = document.createElement('div');
+                el.title = key + (a.unlocked ? `: ${a.desc}` : ` (Locked)`);
+                el.style.padding = '4px 8px';
+                el.style.borderRadius = '6px';
+                el.style.fontSize = '.85rem';
+                if (a.unlocked) {
+                    el.style.background = 'var(--accent1)';
+                    el.style.color = '#000';
+                    el.textContent = '✅ ' + key;
+                } else {
+                    el.style.background = 'rgba(255,255,255,0.1)';
+                    el.style.color = 'var(--muted)';
+                    el.textContent = '🔒 ' + key;
+                }
+                this.dom.achievementsList.appendChild(el);
+            }
+        }
+
+        // --- CORE GAME METHODS (Modified for achievements) ---
+
+        buildShop() {
+            this.dom.shopEl.innerHTML = '';
+            this.items.forEach((item, i) => {
+                const div = document.createElement('div');
+                div.className = 'shop-item';
+                div.innerHTML = `<div>${item.emoji} ${item.name} <span style="color:#999">x${item.owned}</span></div>
+                    <div><b>${formatNumber(item.cost)}</b> 🍪</div>`;
+                div.addEventListener('click', () => this.buyItem(i));
+                this.dom.shopEl.appendChild(div);
+            });
+        }
+
+        updateUI() {
+            this.dom.scoreEl.textContent = `Cookies: ${formatNumber(this.cookies)}`;
+            this.dom.cpsEl.textContent = `Cookies per second: ${formatNumber(this.totalCPS)}`;
+            const shopItems = this.dom.shopEl.querySelectorAll('.shop-item');
+            this.items.forEach((item, i) => {
+                const cost = this.discountActive ? Math.floor(item.cost / 2) : item.cost;
+                const el = shopItems[i];
+                el.querySelector('b').textContent = formatNumber(cost);
+                el.querySelector('span').textContent = `x${item.owned}`;
+                if (this.cookies >= cost) el.classList.add('affordable');
+                else el.classList.remove('affordable');
+            });
+            this.updateAchievementsUI(); // Ensure UI updates achievement display
+        }
+
+        startLoops() {
+            setInterval(() => {
+                this.addCookie(this.totalCPS); // CPS is not a manual click
+            }, 1000);
+            this.spawnSuperCookie();
+        }
+
+        saveGame(show = false) {
+            const save = {
+                version: GAME_VERSION,
+                cookies: this.cookies,
+                totalCookiesEarned: this.totalCookiesEarned,
+                superCookieClicks: this.superCookieClicks,
+                cookieClicks: this.cookieClicks,
+                achievements: this.achievements,
+                items: this.items.map(i => ({ owned: i.owned, cost: i.cost }))
+            };
+            localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+            if (show) alert('Game saved!');
+        }
+
+        loadGame(show = false) {
+            const data = localStorage.getItem(SAVE_KEY);
+            if (!data) {
+                if (show) alert('No saved game.');
+                return;
+            }
+            const s = JSON.parse(data);
+
+            // Load core stats
+            this.cookies = s.cookies || 0;
+            this.totalCookiesEarned = s.totalCookiesEarned || 0;
+            this.superCookieClicks = s.superCookieClicks || 0;
+            this.cookieClicks = s.cookieClicks || 0;
+
+            // Load items
+            s.items.forEach((d, i) => {
+                if (this.items[i]) { this.items[i].owned = d.owned; this.items[i].cost = d.cost; }
+            });
+
+            // Load achievements (merging old unlocked state with current definitions)
+            if (s.achievements) {
+                for (const key in ACHIEVEMENTS) {
+                    if (s.achievements[key] && s.achievements[key].unlocked) {
+                        this.achievements[key].unlocked = true;
+                    }
+                }
+            }
+
+            this.updateUI();
+            if (show) alert('Game loaded!');
+        }
+
+        resetGame() {
+            if (confirm('Reset everything? This will wipe your progress.')) {
+                // Unlock the achievement before wiping the save data
+                this.unlockAchievement('The Reset Button');
+                localStorage.removeItem(SAVE_KEY);
+                location.reload();
+            }
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => new CookiePuncherGame());
+</script>
